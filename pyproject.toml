@@ -1,0 +1,15 @@
+[project]
+name = "athena"
+version = "0.1.0"
+description = "Offline scholarly literature ingestion and hybrid retrieval"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.0",
+    "pydantic>=2.14.4",
+    "uvicorn>=0.55.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.25,<0.12.0"]
+build-backend = "uv_build"
