@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "basis": "TOSEM Search Queries.pdf, pages 11–15, latest explicit query per source",
+  "scope": "TOSEM explainability and code generation pilot corpus",
+  "sources": [
+    {
+      "id": "ieee",
+      "name": "IEEE Xplore",
+      "acquisition": "metadata_api",
+      "field_scope": "all metadata",
+      "boolean": "(interpret* OR explain* OR explan* OR XAI OR \"feature attribution\" OR \"feature contribution\" OR \"feature importance\" OR \"feature relevance\" OR \"input attribution\" OR \"token attribution\" OR saliency OR \"saliency map\" OR \"relevance propagation\" OR \"model justification\" OR \"prediction rationale\" OR \"output rationale\") AND (\"code\" OR \"source code\" OR \"source-code\" OR \"software\" OR \"code model\" OR \"large language model\" OR LLM OR \"foundation model\" OR \"neural network\" OR \"artificial neural network\" OR \"transformer model\" OR \"pre-trained model\" OR \"pretrained model\" OR \"AI model\" OR \"generative model\" OR \"machine learning model\" OR \"deep learning model\" OR NN OR ML OR DL) AND (\"code generation\" OR \"code completion\" OR \"code translation\" OR \"program translation\" OR \"code transformation\" OR \"code refactoring\" OR \"code repair\" OR \"program repair\" OR \"bug fixing\" OR \"patch generation\" OR \"code synthesis\" OR \"program synthesis\" OR \"code migration\" OR \"API migration\" OR \"code optimization\" OR \"program optimization\" OR \"code simplification\" OR \"program simplification\" OR \"code recommendation\" OR \"code example generation\" OR \"API recommendation\" OR \"test generation\" OR \"test case generation\" OR \"method name generation\" OR \"variable name generation\" OR \"identifier generation\")",
+      "filters": {
+        "publication_types": [
+          "Conferences",
+          "Journals"
+        ]
+      },
+      "historical_count": 1278,
+      "endpoint": "https://ieeexploreapi.ieee.org/api/v1/search/articles",
+      "credential_env": "IEEE_XPLORE_API_KEY"
+    },
+    {
+      "id": "acm",
+      "name": "ACM Digital Library",
+      "acquisition": "authorized_bibtex_or_csv_export",
+      "field_scope": "abstract",
+      "boolean": "(interpret* OR explain* OR explan* OR XAI OR \"feature attribution\" OR \"feature contribution\" OR \"feature importance\" OR \"feature relevance\" OR \"input attribution\" OR \"token attribution\" OR saliency OR \"saliency map\" OR \"relevance propagation\" OR \"model justification\" OR \"prediction rationale\" OR \"output rationale\") AND (\"code\" OR \"source code\" OR \"source-code\" OR \"software\" OR \"code model\" OR \"large language model\" OR LLM OR \"foundation model\" OR \"neural network\" OR \"artificial neural network\" OR \"transformer model\" OR \"pre-trained model\" OR \"pretrained model\" OR \"AI model\" OR \"generative model\" OR \"machine learning model\" OR \"deep learning model\" OR NN OR ML OR DL) AND (\"code generation\" OR \"code completion\" OR \"code translation\" OR \"program translation\" OR \"code transformation\" OR \"code refactoring\" OR \"code repair\" OR \"program repair\" OR \"bug fixing\" OR \"patch generation\" OR \"code synthesis\" OR \"program synthesis\" OR \"code migration\" OR \"API migration\" OR \"code optimization\" OR \"program optimization\" OR \"code simplification\" OR \"program simplification\" OR \"code recommendation\" OR \"code example generation\" OR \"API recommendation\" OR \"test generation\" OR \"test case generation\" OR \"method name generation\" OR \"variable name generation\" OR \"identifier generation\")",
+      "filters": {},
+      "historical_count": 388
+    },
+    {
+      "id": "scopus",
+      "name": "Scopus",
+      "acquisition": "scopus_search_api",
+      "field_scope": "title, abstract, keywords",
+      "boolean": "TITLE-ABS-KEY(( \"explainable AI\" OR XAI OR \"interpretability\" OR \"explainability\" OR \"feature attribution\" OR \"feature importance\" OR \"attention-based explanation\" OR \"counterfactual explanation\" OR \"example-based explanation\" OR \"local explanation\" OR \"global explanation\" OR \"surrogate model\" OR \"rule-based explanation\" OR \"prediction rationale\" OR \"output rationale\" ) AND ( \"code generation\" OR \"code completion\" OR \"code translation\" OR \"program translation\" OR \"code transformation\" OR \"code refactoring\" OR \"code repair\" OR \"program repair\" OR \"bug fixing\" OR \"patch generation\" OR \"code synthesis\" OR \"program synthesis\" OR \"code migration\" OR \"API migration\" OR \"code optimization\" OR \"program optimization\" OR \"code simplification\" OR \"program simplification\" OR \"code recommendation\" OR \"code example generation\" OR \"API recommendation\" OR \"test generation\" OR \"test case generation\" OR \"method name generation\" OR \"variable name generation\" OR \"identifier generation\" ))",
+      "filters": {},
+      "historical_count": 92,
+      "endpoint": "https://api.elsevier.com/content/search/scopus",
+      "credential_env": "ELSEVIER_API_KEY"
+    },
+    {
+      "id": "sciencedirect",
+      "name": "ScienceDirect",
+      "acquisition": "sciencedirect_search_v2",
+      "field_scope": "general search",
+      "boolean": "(XAI OR \"interpretability\" OR \"explainability\" OR \"feature attribution\" OR \"feature importance\" OR \"explanation\" OR \"prediction rationale\" OR \"output rationale\" ) AND code",
+      "filters": {
+        "article_types": [
+          "Research articles",
+          "Conference abstracts"
+        ],
+        "publication_titles": [
+          "Journal of Systems and Software",
+          "Information and Software Technology",
+          "Applied Soft Computing"
+        ],
+        "subject_area": "Computer Science",
+        "language": "English"
+      },
+      "historical_count": 237,
+      "endpoint": "https://api.elsevier.com/content/search/sciencedirect",
+      "credential_env": "ELSEVIER_API_KEY",
+      "observed_year_range": [
+        2002,
+        2007
+      ]
+    },
+    {
+      "id": "arxiv",
+      "name": "arXiv",
+      "acquisition": "arxiv_query_api",
+      "field_scope": "abstract",
+      "boolean": "(abs:interpret* OR abs:explain* OR abs:explan* OR abs:XAI OR abs:\"feature attribution\" OR abs:\"feature contribution\" OR abs:\"feature importance\" OR abs:\"feature relevance\" OR abs:\"input attribution\" OR abs:\"token attribution\" OR abs:\"saliency\" OR abs:\"saliency map\" OR abs:\"relevance propagation\" OR abs:\"model justification\" OR abs:\"prediction rationale\" OR abs:\"output rationale\") AND (abs:code OR abs:\"source code\" OR abs:\"source-code\" OR abs:software OR abs:\"code model\" OR abs:\"large language model\" OR abs:LLM OR abs:\"foundation model\" OR abs:\"neural network\" OR abs:\"artificial neural network\" OR abs:\"transformer model\" OR abs:\"pre-trained model\" OR abs:\"pretrained model\" OR abs:\"AI model\" OR abs:\"machine learning model\" OR abs:\"deep learning model\" OR abs:NN OR abs:ML OR abs:DL) AND (abs:\"code generation\" OR abs:\"code completion\" OR abs:\"code translation\" OR abs:\"code refactoring\" OR abs:\"code transformation\" OR abs:\"code repair\" OR abs:\"code recommendation\" OR abs:\"code synthesis\" OR abs:\"code suggestion\" OR abs:\"code example recommendation\" OR abs:\"code migration\" OR abs:\"code optimization\" OR abs:\"code simplification\" OR abs:\"program simplification\" OR abs:\"test generation\" OR abs:\"test case generation\" OR abs:\"method name generation\" OR abs:\"variable name generation\" OR abs:\"program repair\" OR abs:\"bug fixing\" OR abs:\"program synthesis\")",
+      "filters": {},
+      "historical_count": 800,
+      "endpoint": "https://export.arxiv.org/api/query"
+    },
+    {
+      "id": "springer",
+      "name": "Springer Nature",
+      "acquisition": "springer_meta_v2",
+      "field_scope": "general search",
+      "boolean": "(\"explainable AI\" OR XAI OR \"interpretability\" OR \"explainability\" OR \"feature attribution\" OR \"feature importance\" OR \"attention-based explanation\" OR \"counterfactual explanation\" OR \"example-based explanation\" OR \"local explanation\" OR \"global explanation\" OR \"surrogate model\" OR \"rule-based explanation\" OR \"prediction rationale\" OR \"output rationale\") AND (\"code generation\" OR \"code completion\" OR \"code translation\" OR \"program translation\" OR \"code transformation\" OR \"code refactoring\" OR \"code repair\" OR \"program repair\" OR \"bug fixing\" OR \"patch generation\" OR \"code synthesis\" OR \"program synthesis\" OR \"code migration\" OR \"API migration\" OR \"code optimization\" OR \"program optimization\" OR \"code simplification\" OR \"program simplification\" OR \"code recommendation\" OR \"code example generation\" OR \"API recommendation\" OR \"test generation\" OR \"test case generation\" OR \"method name generation\" OR \"variable name generation\" OR \"identifier generation\")",
+      "filters": {
+        "publication_types": [
+          "Conferences",
+          "Research articles"
+        ],
+        "subject": "Artificial intelligence",
+        "discipline": "Computer Science",
+        "subdiscipline": "Software Engineering"
+      },
+      "historical_count": 76,
+      "endpoint": "https://api.springernature.com/meta/v2/json",
+      "credential_env": "SPRINGER_NATURE_API_KEY"
+    }
+  ]
+}
