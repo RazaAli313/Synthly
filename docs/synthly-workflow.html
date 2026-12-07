@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en" data-step="request" data-playing="false">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synthly · Literature Search Workflow</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172e2c;
+      --muted: #4b625c;
+      --teal: #006d60;
+      --teal-dark: #063d36;
+      --mint: #e4f4ed;
+      --wire: #92ada5;
+      --line: #cbdad3;
+      --paper: #fafbf7;
+      --white: #fff;
+      --amber: #864b1c;
+      --amber-light: #fff3df;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 1rem/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main { width: min(1330px, calc(100% - 3rem)); margin: auto; padding-bottom: 3rem; }
+    h1, h2, h3, p { margin: 0; }
+    button { font: inherit; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #1765a5; outline-offset: 4px; }
+
+    .hero {
+      margin-top: 1.5rem;
+      padding: clamp(1.6rem, 4.5vw, 3.5rem);
+      border-radius: 1.45rem;
+      background: radial-gradient(ellipse at 92% 22%, #0e6151, transparent 50%), #103932;
+      color: #f8fcf8;
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(15rem, 1fr);
+      gap: clamp(1.5rem, 6vw, 5.5rem);
+      align-items: end;
+    }
+    .brand { color: #bde6d6; font-weight: 700; letter-spacing: .035em; margin-bottom: .35rem; }
+    h1 { font: 500 clamp(2.25rem, 5.1vw, 4.65rem)/1.02 Georgia, serif; letter-spacing: -.035em; }
+    .hero p:last-child { color: #e1efe8; max-width: 38ch; font-size: 1.02rem; }
+
+    .player {
+      margin: 1.15rem 0;
+      padding: 1rem 1.2rem;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: .9rem;
+      gap: 1rem;
+    }
+    .player h2 { font-size: .95rem; }
+    .player h2 span { color: var(--teal); }
+    .player p { color: var(--muted); font-size: .93rem; margin-top: .1rem; min-height: 1.55em; }
+    .buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .controls {
+      border: 1px solid var(--line);
+      background: var(--white);
+      border-radius: .55rem;
+      padding: .45rem .72rem;
+      color: var(--ink);
+      font-size: .86rem;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .controls:hover { background: var(--mint); }
+    .controls.primary { background: var(--teal-dark); color: var(--white); border-color: var(--teal-dark); }
+    .controls.primary:hover { background: var(--teal); }
+    #play { min-width: 5.25rem; }
+
+    .diagram {
+      background-color: #f5f8f4;
+      background-image: radial-gradient(#bacfc5 1px, transparent 1px);
+      background-size: 16px 16px;
+      border-radius: 1.1rem;
+      border: 1px solid var(--line);
+      padding: clamp(.75rem, 2.8vw, 2rem);
+    }
+    .sequence { display: grid; align-items: stretch; }
+    .top { grid-template-columns: minmax(0, 1fr) 4rem minmax(0, 1fr); width: min(100%, 62rem); margin: auto; }
+    .to-search { width: min(100%, 62rem); margin: auto; }
+    .to-search .flow.vertical { margin-left: calc(75% + .325rem); }
+    .bottom {
+      grid-template-columns: minmax(0, 1fr) 3.25rem minmax(0, 1fr) 3.25rem minmax(0, 1fr);
+    }
+    .node {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      width: 100%;
+      text-align: left;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: .75rem;
+      color: var(--ink);
+      padding: 1rem 1.15rem;
+      cursor: pointer;
+    }
+    .node:hover { border-color: var(--teal); }
+    .node[aria-current="step"], .section-title[aria-current="step"] {
+      background: var(--mint);
+      border-color: var(--teal);
+      box-shadow: 0 0 0 2px var(--teal);
+    }
+    .step-name { font-size: .74rem; color: var(--teal); font-weight: 750; letter-spacing: .065em; text-transform: uppercase; }
+    .node-title { display: block; font-size: 1.14rem; font-weight: 750; margin: .12rem 0 .19rem; }
+    .node-text { display: block; color: var(--muted); font-size: .9rem; }
+    .example {
+      display: inline-block;
+      background: #eef4ef;
+      color: var(--ink);
+      margin-top: .6rem;
+      padding: .19rem .48rem;
+      border-radius: .32rem;
+      font: .79rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    .flow { color: var(--wire); position: relative; align-self: center; width: 100%; height: 1.35rem; }
+    .flow::before {
+      content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1px);
+      border-top: 2px solid currentColor;
+    }
+    .flow span {
+      position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+      width: 0; height: 0; border: 5px solid transparent; border-left-color: currentColor; border-right: 0;
+    }
+    .flow.vertical { width: 1.35rem; height: 2.25rem; margin: auto; }
+    .flow.vertical::before { left: calc(50% - 1px); top: 0; bottom: 0; right: auto; border: 0; border-left: 2px solid currentColor; }
+    .flow.vertical span {
+      right: auto; left: 50%; bottom: 0; top: auto; transform: translateX(-50%);
+      border: 5px solid transparent; border-top-color: currentColor; border-bottom: 0;
+    }
+    .flow::after {
+      content: ""; position: absolute; left: 0; top: calc(50% - 5px);
+      color: var(--teal); width: 13px; height: 10px; background: currentColor;
+      clip-path: polygon(0 0, 56% 0, 100% 50%, 56% 100%, 0 100%, 38% 50%);
+      opacity: 0;
+    }
+    .flow.vertical::after {
+      left: calc(50% - 5px); top: 0; height: 13px; width: 10px;
+      clip-path: polygon(0 0, 50% 38%, 100% 0, 100% 56%, 50% 100%, 0 56%);
+    }
+    .flow.active { color: var(--teal); }
+    .flow.active::after { opacity: 1; animation: across .88s ease-in-out infinite; animation-delay: var(--delay, 0s); }
+    .flow.vertical.active::after { animation-name: down; }
+    [data-playing="false"] .flow::after { animation-play-state: paused; }
+    @keyframes across { from { left: 0; } to { left: calc(100% - 13px); } }
+    @keyframes down { from { top: 0; } to { top: calc(100% - 13px); } }
+
+    .bank {
+      padding: 1rem clamp(.65rem, 2vw, 1.4rem) 1.15rem;
+      border-radius: .85rem;
+      border: 1px solid var(--line);
+      background: #f0f6f1;
+    }
+    .bank-header { display: flex; justify-content: space-between; align-items: center; gap: .9rem; }
+    .section-title {
+      display: inline-flex;
+      align-items: baseline;
+      gap: .55rem;
+      border: 1px solid transparent;
+      border-radius: .45rem;
+      padding: .25rem .5rem;
+      background: transparent;
+      color: var(--ink);
+      font-weight: 750;
+      text-align: left;
+      cursor: pointer;
+    }
+    .section-title:hover { border-color: var(--teal); }
+    .bank-subtitle { color: var(--muted); font-size: .87rem; text-align: right; }
+    .source-grid { --gutter: .65rem; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 var(--gutter); }
+    .source-grid > div { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+    .source {
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--teal);
+      padding: .65rem .65rem .7rem;
+      border-radius: .53rem;
+    }
+    .source h3 { font-size: .92rem; line-height: 1.25; overflow-wrap: anywhere; margin-bottom: .3rem; }
+    .source p { color: var(--muted); font-size: .78rem; line-height: 1.4; }
+    .source .access { color: var(--teal-dark); margin-top: .38rem; font-weight: 650; }
+    .source-grid .flow.vertical { height: 1.4rem; }
+    .rail {
+      margin: 0 calc((100% - 5 * .65rem) / 12);
+      border-top: 2px solid var(--wire); height: 0;
+    }
+    .rail-lead { height: .9rem; width: 0; margin: auto; border-left: 2px solid var(--wire); }
+    [data-step="search"] .rail, [data-step="search"] .rail-lead { border-color: var(--teal); }
+    .source-status {
+      margin: .8rem 0 0;
+      padding: .65rem .8rem;
+      border-radius: .47rem;
+      border: 1px dashed #bc9365;
+      color: #673c1c;
+      background: var(--amber-light);
+      font-size: .83rem;
+    }
+    .source-status strong { color: var(--amber); }
+    .handoff { text-align: center; background: #f5f8f4; color: var(--muted); }
+    .handoff p { font-size: .78rem; font-weight: 700; }
+    .handoff .flow { height: 1.75rem; }
+    .handoff-turn { --first-card-center: calc((100% - 6.5rem) / 6); position: relative; height: 2.2rem; }
+    .handoff-turn::before {
+      content: ""; position: absolute; left: calc(50% - 1px); top: 0; height: .675rem; border-left: 2px solid var(--wire);
+    }
+    [data-step="normalize"] .handoff-turn::before { border-color: var(--teal); }
+    .handoff-turn .across {
+      position: absolute; right: 50%; left: var(--first-card-center); width: auto; height: 1.35rem;
+      top: 0; transform: scaleX(-1);
+    }
+    .handoff-turn .flow.vertical {
+      position: absolute; top: .675rem; bottom: 0; height: auto; left: calc(var(--first-card-center) - .675rem);
+    }
+
+    .example-panel {
+      margin: 1.2rem 0 0;
+      border: 1px solid var(--line);
+      border-radius: .85rem;
+      background: var(--white);
+      overflow: hidden;
+    }
+    .example-panel h2 { padding: .9rem 1.15rem .65rem; font-size: 1.01rem; }
+    .outcomes { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+    .outcomes article { padding: .85rem 1.15rem 1rem; }
+    .outcomes article + article { border-left: 1px solid var(--line); }
+    .outcomes h3 { font-size: .92rem; }
+    .outcomes p { font-size: .87rem; color: var(--muted); margin-top: .2rem; }
+    .output-note { margin: .8rem 0 0; color: var(--muted); font-size: .85rem; }
+
+    @media (max-width: 72rem) {
+      .source-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .rail { margin-inline: calc((100% - 2 * .65rem) / 6); }
+    }
+    @media (max-width: 46rem) {
+      main { width: calc(100% - 1.2rem); }
+      .hero { grid-template-columns: 1fr; gap: .8rem; margin-top: .6rem; }
+      .player { grid-template-columns: 1fr; gap: .55rem; }
+      .top, .bottom { grid-template-columns: 1fr; }
+      .to-search .flow.vertical { margin-inline: auto; }
+      .sequence > .flow { width: 1.35rem; height: 1.9rem; margin: auto; }
+      .sequence > .flow::before { left: calc(50% - 1px); top: 0; bottom: 0; right: auto; border: 0; border-left: 2px solid currentColor; }
+      .sequence > .flow span {
+        right: auto; left: 50%; bottom: 0; top: auto; transform: translateX(-50%);
+        border: 5px solid transparent; border-top-color: currentColor; border-bottom: 0;
+      }
+      .sequence > .flow::after {
+        left: calc(50% - 5px); top: 0; height: 13px; width: 10px;
+        clip-path: polygon(0 0, 50% 38%, 100% 0, 100% 56%, 50% 100%, 0 56%);
+        animation-name: down;
+      }
+      .bank-header { display: block; }
+      .bank-subtitle { text-align: left; padding: .2rem .5rem; }
+      .source-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .rail { margin-inline: calc((100% - .65rem) / 4); }
+      .handoff-turn .across, .handoff-turn::before { display: none; }
+      .handoff-turn .flow.vertical { top: 0; left: calc(50% - .675rem); }
+      .outcomes { grid-template-columns: 1fr; }
+      .outcomes article + article { border-left: 0; border-top: 1px solid var(--line); }
+    }
+    @media (prefers-reduced-motion: reduce) { .flow.active::after { animation: none; } }
+    @media print {
+      main { width: 100%; padding-bottom: 0; }
+      .hero { margin: 0 0 .6rem; padding: 1rem; break-inside: avoid; }
+      .player { display: none; }
+      .diagram, .example-panel { break-inside: avoid; }
+      .flow::after { display: none; }
+      .hero, .source-status, .example { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <div>
+        <p class="brand">Synthly</p>
+        <h1>How a literature search works</h1>
+      </div>
+      <p>Start with a research topic. Search the scholarly databases you choose. Get one bibliography you can review and download.</p>
+    </header>
+
+    <section class="player" aria-labelledby="walkthrough">
+      <div>
+        <h2 id="walkthrough">Follow a search <span id="step-counter">· Step 1 of 6</span></h2>
+        <p id="step-detail" aria-live="off">Enter your phrases, pick the databases, and choose which part of each paper to search.</p>
+      </div>
+      <div class="buttons">
+        <button class="controls" id="replay" type="button">Restart</button>
+        <button class="controls primary" id="play" type="button">Play</button>
+        <button class="controls" id="next" type="button">Next step</button>
+      </div>
+    </section>
+
+    <section class="diagram" aria-label="Synthly architecture from research question to bibliography">
+      <div class="sequence top">
+        <button class="node" type="button" data-select="request" aria-current="step">
+          <span class="step-name">01 · Streamlit search form</span>
+          <span class="node-title">Define the search</span>
+          <span class="node-text">Enter one phrase per line. Select databases and choose where to look, such as titles or abstracts.</span>
+          <span class="example">code generation<br>interpretability</span>
+        </button>
+        <div class="flow" data-flow="query" aria-hidden="true"><span></span></div>
+        <button class="node" type="button" data-select="query">
+          <span class="step-name">02 · Query builder</span>
+          <span class="node-title">Translate the search</span>
+          <span class="node-text">Synthly rewrites the same phrases in each database’s search format. It checks which databases support the chosen field.</span>
+          <span class="example">Title search → use each source’s title rule</span>
+        </button>
+      </div>
+
+      <div class="to-search" aria-hidden="true">
+        <div class="flow vertical" data-flow="search"><span></span></div>
+      </div>
+      <section class="bank" aria-labelledby="sources-title">
+        <header class="bank-header">
+          <h2><button class="section-title" id="sources-title" type="button" data-select="search"><span class="step-name">03</span> Search the selected databases</button></h2>
+          <p class="bank-subtitle">One connector per source. Synthly fetches successive pages within provider limits.</p>
+        </header>
+        <div class="rail-lead" aria-hidden="true"></div>
+        <div class="rail" aria-hidden="true"></div>
+        <div class="source-grid">
+          <div>
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+            <article class="source">
+              <h3>IEEE Xplore</h3>
+              <p>Engineering and computing publications</p>
+              <p class="access">IEEE API key</p>
+            </article>
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+          </div>
+          <div style="--delay: .11s">
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+            <article class="source">
+              <h3>ACM via Crossref</h3>
+              <p>Bibliographic records for ACM publications</p>
+              <p class="access">Public endpoint</p>
+            </article>
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+          </div>
+          <div style="--delay: .22s">
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+            <article class="source">
+              <h3>Scopus</h3>
+              <p>Scholarly records across publishers</p>
+              <p class="access">Elsevier key + Scopus access</p>
+            </article>
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+          </div>
+          <div style="--delay: .33s">
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+            <article class="source">
+              <h3>ScienceDirect</h3>
+              <p>Journal articles and book chapters</p>
+              <p class="access">Same Elsevier key + ScienceDirect access</p>
+            </article>
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+          </div>
+          <div style="--delay: .44s">
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+            <article class="source">
+              <h3>arXiv</h3>
+              <p>Preprints and their citation details</p>
+              <p class="access">Public endpoint</p>
+            </article>
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+          </div>
+          <div style="--delay: .55s">
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+            <article class="source">
+              <h3>Springer Nature</h3>
+              <p>Bibliographic records from Springer Nature</p>
+              <p class="access">Springer Nature Meta API key</p>
+            </article>
+            <div class="flow vertical" data-flow="search" aria-hidden="true"><span></span></div>
+          </div>
+        </div>
+        <div class="rail" aria-hidden="true"></div>
+        <div class="rail-lead" aria-hidden="true"></div>
+        <aside class="source-status"><strong>What the source status tells you</strong> · If a source lacks access, cannot search the chosen field, or stops mid-search, Synthly shows what happened and keeps records it already received.</aside>
+      </section>
+
+      <div class="handoff">
+        <div class="flow vertical" data-flow="normalize" aria-hidden="true"><span></span></div>
+        <p>Available citation records</p>
+        <div class="handoff-turn" aria-hidden="true">
+          <div class="flow across" data-flow="normalize"><span></span></div>
+          <div class="flow vertical" data-flow="normalize"><span></span></div>
+        </div>
+      </div>
+      <div class="sequence bottom">
+        <button class="node" type="button" data-select="normalize">
+          <span class="step-name">04 · Standardize</span>
+          <span class="node-title">Use one record format</span>
+          <span class="node-text">Put the title, authors, year, venue, identifier, abstract and link into consistent fields. Keep the source name.</span>
+        </button>
+        <div class="flow" data-flow="merge" aria-hidden="true"><span></span></div>
+        <button class="node" type="button" data-select="merge">
+          <span class="step-name">05 · Consolidate</span>
+          <span class="node-title">Merge matching DOIs</span>
+          <span class="node-text">A DOI is a publication identifier. Matching DOIs become one row with its source names. Records with a blank DOI stay in the bibliography.</span>
+        </button>
+        <div class="flow" data-flow="export" aria-hidden="true"><span></span></div>
+        <button class="node" type="button" data-select="export">
+          <span class="step-name">06 · Review and export</span>
+          <span class="node-title">Get your bibliography</span>
+          <span class="node-text">Review the papers, filter by sources that returned results for this search, and download the visible rows as CSV.</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="example-panel" aria-labelledby="example-title">
+      <h2 id="example-title">How two cases appear in the bibliography</h2>
+      <div class="outcomes">
+        <article>
+          <h3>The same DOI appears in Scopus and ACM</h3>
+          <p>One row lists both sources. If one record is missing a detail, Synthly can fill the field from the matching record.</p>
+        </article>
+        <article>
+          <h3>A record has a blank DOI</h3>
+          <p>The row stays available for manual screening. You can use its title, authors, or paper link to identify it.</p>
+        </article>
+      </div>
+    </section>
+    <p class="output-note">The CSV is a spreadsheet-ready list of citation details and links.</p>
+  </main>
+
+  <script>
+    const walkthrough = [
+      ["request", "Enter your phrases, pick the databases, and choose which part of each paper to search."],
+      ["query", "The query builder sends each source an equivalent request using its supported search fields."],
+      ["search", "The connectors search the selected databases in turn and collect the pages each source makes available."],
+      ["normalize", "The returned citations go into one record format so the same fields can be read across databases."],
+      ["merge", "Synthly merges records with the same DOI and keeps DOI-free records for review."],
+      ["export", "Filter the results if needed, then download the visible citations as a CSV."],
+    ];
+    const root = document.documentElement;
+    const counter = document.querySelector("#step-counter");
+    const detail = document.querySelector("#step-detail");
+    const play = document.querySelector("#play");
+    const stepButtons = document.querySelectorAll("[data-select]");
+    const arrows = document.querySelectorAll("[data-flow]");
+    let step = 0;
+    let timer;
+
+    function show(index, announce = false) {
+      step = index;
+      const [id, explanation] = walkthrough[step];
+      root.dataset.step = id;
+      detail.setAttribute("aria-live", announce ? "polite" : "off");
+      counter.textContent = `· Step ${step + 1} of ${walkthrough.length}`;
+      detail.textContent = explanation;
+      stepButtons.forEach((button) => {
+        if (button.dataset.select === id) button.setAttribute("aria-current", "step");
+        else button.removeAttribute("aria-current");
+      });
+      arrows.forEach((arrow) => arrow.classList.toggle("active", arrow.dataset.flow === id));
+    }
+
+    function pause() {
+      clearInterval(timer);
+      timer = undefined;
+      root.dataset.playing = "false";
+      play.textContent = "Play";
+    }
+
+    function start() {
+      pause();
+      root.dataset.playing = "true";
+      play.textContent = "Pause";
+      timer = setInterval(() => {
+        if (step === walkthrough.length - 1) pause();
+        else show(step + 1);
+      }, 3200);
+    }
+
+    play.addEventListener("click", () => {
+      if (timer !== undefined) {
+        pause();
+        return;
+      }
+      if (step === walkthrough.length - 1) show(0);
+      start();
+    });
+    document.querySelector("#replay").addEventListener("click", () => {
+      show(0);
+      start();
+    });
+    document.querySelector("#next").addEventListener("click", () => {
+      pause();
+      show((step + 1) % walkthrough.length, true);
+    });
+    stepButtons.forEach((button, index) => {
+      button.addEventListener("click", () => {
+        pause();
+        show(index, true);
+      });
+    });
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) start();
+  </script>
+</body>
+</html>
