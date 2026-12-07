@@ -184,11 +184,12 @@ def _springer(profile, query, limit, key):
         }
 
 
-def _acm_metadata(profile, field, keywords, limit, section):
+def _acm_metadata(profile, field, keywords, limit, section, on_page=None):
     terms = [re.compile(r"(?<!\w)" + re.escape(term.casefold()) + r"(?!\w)") for term in keywords]
     page_size = min(limit, 500) if limit is not None and section != "title" else 500
     cursor = "*"
     matched = 0
+    scanned = 0
     while True:
         response = _json(profile["endpoint"], params={
             field: " ".join(keywords), "rows": page_size, "cursor": cursor,
@@ -211,6 +212,9 @@ def _acm_metadata(profile, field, keywords, limit, section):
             matched += 1
             if limit is not None and matched >= limit:
                 return
+        scanned += len(records)
+        if on_page is not None:
+            on_page(scanned, response.get("total-results"))
         cursor = response.get("next-cursor")
         if len(records) < page_size or not cursor:
             return
@@ -218,7 +222,7 @@ def _acm_metadata(profile, field, keywords, limit, section):
 
 
 def search_provider(profile: dict, keywords: list[str], limit: int | None = None, key: str = "", token: str = "", *,
-                    section: str = "default"):
+                    section: str = "default", on_progress=None):
     source = profile["id"]
     if limit is not None and limit < 1:
         raise SearchUnavailable("Choose a positive result limit.")
@@ -238,6 +242,13 @@ def search_provider(profile: dict, keywords: list[str], limit: int | None = None
     if source == "acm" and section == "title":
         method += " · title-filtered candidates"
     papers = []
+    reported = 0
+
+    def report(scanned=None, total=None):
+        nonlocal reported
+        on_progress(papers[reported:], scanned, total)
+        reported = len(papers)
+
     try:
         if source == "arxiv":
             rows = arxiv_papers(profile["endpoint"], keyword_query(terms, field), limit)
@@ -252,12 +263,14 @@ def search_provider(profile: dict, keywords: list[str], limit: int | None = None
         elif source == "springer":
             rows = _springer(profile, " ".join(f'{field}"{term}"' for term in terms), limit, key)
         else:
-            rows = _acm_metadata(profile, field, terms, limit, section)
+            rows = _acm_metadata(profile, field, terms, limit, section, report if on_progress is not None else None)
         for row in rows:
             paper = row if source == "arxiv" else normalize_paper(row, name)
             if not paper["title"]:
                 raise SearchUnavailable("The provider returned an incomplete citation.")
             papers.append(paper)
+            if on_progress is not None and (len(papers) == 1 or (source != "acm" and len(papers) % 100 == 0)):
+                report()
     except SearchUnavailable as exc:
         failure = str(exc)
     except HTTPError as exc:
@@ -272,7 +285,9 @@ def search_provider(profile: dict, keywords: list[str], limit: int | None = None
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, ParseError):
         failure = "The provider returned an unexpected response."
     else:
-        return papers, method
-    if papers:
-        return papers, f"{method} · Partial results. {failure}"
-    raise SearchUnavailable(failure)
+        failure = None
+    if failure and not papers:
+        raise SearchUnavailable(failure)
+    if on_progress is not None and len(papers) > reported:
+        report()
+    return papers, f"{method} · Partial results. {failure}" if failure else method

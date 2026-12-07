@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from urllib.error import HTTPError
 
+import streamlit as st
 from dotenv import dotenv_values
 from streamlit.testing.v1 import AppTest
 
@@ -59,6 +60,50 @@ class ProviderSearchTests(TestCase):
             papers, method = search_provider(source, ["code generation"], 5, section="title")
         self.assertEqual([paper["title"] for paper in papers], ["Code generation for software"])
         self.assertIn("title-filtered", method)
+
+    def test_crossref_reports_progress_before_fetching_next_page(self):
+        source = load_sources()["acm"]
+        reports = []
+
+        def response(_, *, params):
+            if params["cursor"] == "*":
+                return {"message": {"items": [{"title": ["Code Generation"]}] * params["rows"],
+                                    "total-results": 501, "next-cursor": "next"}}
+            self.assertEqual(reports[-1], (499, 500, 501))
+            return {"message": {"items": [{"title": ["Final paper"]}], "total-results": 501}}
+
+        with (
+            patch("synthly.services.provider_search._json", side_effect=response),
+            patch("synthly.services.provider_search.sleep"),
+        ):
+            records, _ = search_provider(source, ["code generation"],
+                                         on_progress=lambda batch, checked, total: reports.append((len(batch), checked, total)))
+        self.assertEqual(reports, [(1, None, None), (499, 500, 501), (1, 501, 501)])
+        self.assertEqual(len(records), 501)
+
+    def test_streamlit_keeps_and_exports_citations_from_interrupted_search(self):
+        paper = dict(title="First paper", authors="", year="2025", venue="", doi="10.1145/123",
+                     url="", abstract="", sources="ACM via Crossref")
+        app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
+        app.sidebar.multiselect[0].set_value(["acm"]).run()
+        app.text_area[0].set_value("code generation")
+
+        def interrupt(*args, on_progress, **kwargs):
+            on_progress([paper], 500, 19000)
+            st.stop()
+
+        with patch("synthly.services.provider_search.search_provider", side_effect=interrupt):
+            app.button[0].click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("500 / 19,000 candidates checked", app.info[0].value)
+        self.assertEqual(app.dataframe[0].value.iloc[0]["title"], "First paper")
+        stop = next(button for button in app.button if button.label == "Stop and keep results")
+        with patch("synthly.services.paper_search.csv_bytes", return_value=b"citations") as export:
+            stop.click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("Search stopped", app.info[0].value)
+        self.assertEqual(app.dataframe[0].value.iloc[0]["Records"], 1)
+        self.assertEqual([row["title"] for row in export.call_args.args[0]], ["First paper"])
 
     def test_streamlit_offers_sections_supported_by_selected_sources(self):
         app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
