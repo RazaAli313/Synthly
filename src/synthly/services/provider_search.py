@@ -2,8 +2,9 @@ import json
 import os
 import re
 from collections import ChainMap
+from dataclasses import dataclass
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -35,6 +36,14 @@ _FIELDS = {
     "springer": {"default": "", "title": "title:", "keywords": "keyword:"},
     "acm": {"default": "query.bibliographic", "title": "query.bibliographic"},
 }
+
+
+@dataclass(frozen=True)
+class SearchPage:
+    records: list[dict[str, str]]
+    has_more: bool = True
+    scanned: int | None = None
+    total: int | None = None
 
 
 def load_sources() -> dict:
@@ -184,45 +193,50 @@ def _springer(profile, query, limit, key):
         }
 
 
-def _acm_metadata(profile, field, keywords, limit, section, on_page=None):
+def _acm_pages(profile, field, keywords, limit, section):
     terms = [re.compile(r"(?<!\w)" + re.escape(term.casefold()) + r"(?!\w)") for term in keywords]
     page_size = min(limit, 500) if limit is not None and section != "title" else 500
     cursor = "*"
     matched = 0
     scanned = 0
+    last_request = monotonic()
     while True:
+        if cursor != "*" and monotonic() - last_request >= 300:
+            raise SearchUnavailable("Crossref’s page cursor expired. Run the query again to retrieve more.")
         response = _json(profile["endpoint"], params={
             field: " ".join(keywords), "rows": page_size, "cursor": cursor,
             "select": "title,author,published,container-title,DOI,URL",
         })["message"]
+        last_request = monotonic()
         records = response["items"]
+        papers = []
         for row in records:
             if not row.get("title"):
                 continue
             title = row["title"][0]
             if section == "title" and not all(term.search(" ".join(title.casefold().split())) for term in terms):
                 continue
-            yield {
+            papers.append(normalize_paper({
                 "title": title, "publication title": next(iter(row.get("container-title", [])), ""),
                 "author": "; ".join(author.get("name") or " ".join(filter(None, (author.get("given"), author.get("family"))))
                                      for author in row.get("author", [])),
                 "year": str(row.get("published", {}).get("date-parts", [[""]])[0][0]),
                 "doi": row.get("DOI"), "url": row.get("URL"),
-            }
+            }, "ACM via Crossref"))
             matched += 1
             if limit is not None and matched >= limit:
-                return
+                break
         scanned += len(records)
-        if on_page is not None:
-            on_page(scanned, response.get("total-results"))
         cursor = response.get("next-cursor")
-        if len(records) < page_size or not cursor:
+        has_more = len(records) == page_size and bool(cursor) and (limit is None or matched < limit)
+        yield SearchPage(papers, has_more, scanned, response.get("total-results"))
+        if not has_more:
             return
         sleep(1)
 
 
-def search_provider(profile: dict, keywords: list[str], limit: int | None = None, key: str = "", token: str = "", *,
-                    section: str = "default", on_progress=None):
+def open_provider_search(profile: dict, keywords: list[str], limit: int | None = None, key: str = "", token: str = "", *,
+                         section: str = "default"):
     source = profile["id"]
     if limit is not None and limit < 1:
         raise SearchUnavailable("Choose a positive result limit.")
@@ -241,53 +255,69 @@ def search_provider(profile: dict, keywords: list[str], limit: int | None = None
     method = name if source == "acm" else f"{name} API"
     if source == "acm" and section == "title":
         method += " · title-filtered candidates"
+
+    if source == "acm":
+        return _provider_pages(_acm_pages(profile, field, terms, limit, section)), method
+    if source == "arxiv":
+        rows = arxiv_papers(profile["endpoint"], keyword_query(terms, field), limit)
+    elif source == "ieee":
+        rows = _ieee(profile, field, query, limit, key)
+    elif source == "scopus":
+        rows = _scopus(profile, f"{field}({query})", limit, headers)
+    elif source == "sciencedirect":
+        if len(query) > 250:
+            raise SearchUnavailable("ScienceDirect accepts up to 250 characters per search.")
+        rows = _sciencedirect(profile, field, query, limit, headers)
+    else:
+        rows = _springer(profile, " ".join(f'{field}"{term}"' for term in terms), limit, key)
+    return _provider_pages(_record_pages(rows, name)), method
+
+
+def _record_pages(rows, name):
     papers = []
-    reported = 0
-
-    def report(scanned=None, total=None):
-        nonlocal reported
-        on_progress(papers[reported:], scanned, total)
-        reported = len(papers)
-
     try:
-        if source == "arxiv":
-            rows = arxiv_papers(profile["endpoint"], keyword_query(terms, field), limit)
-        elif source == "ieee":
-            rows = _ieee(profile, field, query, limit, key)
-        elif source == "scopus":
-            rows = _scopus(profile, f"{field}({query})", limit, headers)
-        elif source == "sciencedirect":
-            if len(query) > 250:
-                raise SearchUnavailable("ScienceDirect accepts up to 250 characters per search.")
-            rows = _sciencedirect(profile, field, query, limit, headers)
-        elif source == "springer":
-            rows = _springer(profile, " ".join(f'{field}"{term}"' for term in terms), limit, key)
-        else:
-            rows = _acm_metadata(profile, field, terms, limit, section, report if on_progress is not None else None)
         for row in rows:
-            paper = row if source == "arxiv" else normalize_paper(row, name)
+            paper = row if name == "arXiv" else normalize_paper(row, name)
             if not paper["title"]:
                 raise SearchUnavailable("The provider returned an incomplete citation.")
             papers.append(paper)
-            if on_progress is not None and (len(papers) == 1 or (source != "acm" and len(papers) % 100 == 0)):
-                report()
-    except SearchUnavailable as exc:
-        failure = str(exc)
+            if len(papers) == 25:
+                yield SearchPage(papers)
+                papers = []
+    except Exception:
+        if papers:
+            yield SearchPage(papers)
+        raise
+    if papers:
+        yield SearchPage(papers, has_more=False)
+
+
+def _provider_pages(pages):
+    try:
+        yield from pages
     except HTTPError as exc:
         if exc.code in {401, 403}:
-            failure = f"Access denied (HTTP {exc.code}). Check the key and provider entitlement."
+            message = f"Access denied (HTTP {exc.code}). Check the key and provider entitlement."
         elif exc.code == 429:
-            failure = "The provider rate limit was reached. Try again later."
+            message = "The provider rate limit was reached. Try again later."
         else:
-            failure = f"The provider returned HTTP {exc.code}."
+            message = f"The provider returned HTTP {exc.code}."
+        raise SearchUnavailable(message) from None
     except (URLError, TimeoutError):
-        failure = "The provider could not be reached. Check the connection and trusted certificates."
+        raise SearchUnavailable("The provider could not be reached. Check the connection and trusted certificates.") from None
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, ParseError):
-        failure = "The provider returned an unexpected response."
-    else:
-        failure = None
-    if failure and not papers:
-        raise SearchUnavailable(failure)
-    if on_progress is not None and len(papers) > reported:
-        report()
-    return papers, f"{method} · Partial results. {failure}" if failure else method
+        raise SearchUnavailable("The provider returned an unexpected response.") from None
+
+
+def search_provider(profile: dict, keywords: list[str], limit: int | None = None, key: str = "", token: str = "", *,
+                    section: str = "default"):
+    pages, method = open_provider_search(profile, keywords, limit, key, token, section=section)
+    papers = []
+    try:
+        for page in pages:
+            papers.extend(page.records)
+    except SearchUnavailable as exc:
+        if not papers:
+            raise
+        method = f"{method} · Partial results. {exc}"
+    return papers, method

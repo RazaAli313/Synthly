@@ -9,7 +9,7 @@ import streamlit as st
 from dotenv import dotenv_values
 from streamlit.testing.v1 import AppTest
 
-from synthly.services.provider_search import SearchUnavailable, load_sources, search_provider
+from synthly.services.provider_search import SearchPage, SearchUnavailable, load_sources, open_provider_search, search_provider
 
 
 class ProviderSearchTests(TestCase):
@@ -61,25 +61,30 @@ class ProviderSearchTests(TestCase):
         self.assertEqual([paper["title"] for paper in papers], ["Code generation for software"])
         self.assertIn("title-filtered", method)
 
-    def test_crossref_reports_progress_before_fetching_next_page(self):
+    def test_crossref_pages_are_fetched_only_when_requested(self):
         source = load_sources()["acm"]
-        reports = []
 
         def response(_, *, params):
             if params["cursor"] == "*":
                 return {"message": {"items": [{"title": ["Code Generation"]}] * params["rows"],
                                     "total-results": 501, "next-cursor": "next"}}
-            self.assertEqual(reports[-1], (499, 500, 501))
+            self.assertEqual(params["cursor"], "next")
             return {"message": {"items": [{"title": ["Final paper"]}], "total-results": 501}}
 
         with (
-            patch("synthly.services.provider_search._json", side_effect=response),
+            patch("synthly.services.provider_search._json", side_effect=response) as request,
             patch("synthly.services.provider_search.sleep"),
         ):
-            records, _ = search_provider(source, ["code generation"],
-                                         on_progress=lambda batch, checked, total: reports.append((len(batch), checked, total)))
-        self.assertEqual(reports, [(1, None, None), (499, 500, 501), (1, 501, 501)])
-        self.assertEqual(len(records), 501)
+            pages, _ = open_provider_search(source, ["code generation"])
+            request.assert_not_called()
+            first = next(pages)
+            request.assert_called_once()
+            self.assertEqual((len(first.records), first.scanned, first.total), (500, 500, 501))
+            self.assertTrue(first.has_more)
+            second = next(pages)
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(second.records[0]["title"], "Final paper")
+        self.assertFalse(second.has_more)
 
     def test_streamlit_keeps_and_exports_citations_from_interrupted_search(self):
         paper = dict(title="First paper", authors="", year="2025", venue="", doi="10.1145/123",
@@ -88,22 +93,58 @@ class ProviderSearchTests(TestCase):
         app.sidebar.multiselect[0].set_value(["acm"]).run()
         app.text_area[0].set_value("code generation")
 
-        def interrupt(*args, on_progress, **kwargs):
-            on_progress([paper], 500, 19000)
+        def interrupt():
+            yield SearchPage([paper], scanned=500, total=19000)
             st.stop()
 
-        with patch("synthly.services.provider_search.search_provider", side_effect=interrupt):
+        with patch("synthly.services.provider_search.open_provider_search", return_value=(interrupt(), "ACM")):
             app.button[0].click().run()
         self.assertFalse(app.exception)
-        self.assertIn("500 / 19,000 candidates checked", app.info[0].value)
+        self.assertIn("500 / 19,000 candidates checked", app.dataframe[0].value.iloc[0]["Status"])
+        fetch_all = next(button for button in app.button if button.label == "Fetch all remaining")
+        fetch_all.click().run()
         self.assertEqual(app.dataframe[0].value.iloc[0]["title"], "First paper")
         stop = next(button for button in app.button if button.label == "Stop and keep results")
-        with patch("synthly.services.paper_search.csv_bytes", return_value=b"citations") as export:
+        with patch("streamlit.download_button", wraps=st.download_button) as download:
             stop.click().run()
         self.assertFalse(app.exception)
         self.assertIn("Search stopped", app.info[0].value)
         self.assertEqual(app.dataframe[0].value.iloc[0]["Records"], 1)
-        self.assertEqual([row["title"] for row in export.call_args.args[0]], ["First paper"])
+        self.assertIn(b"First paper", download.call_args.args[1]())
+
+    def test_streamlit_browses_loaded_pages_then_retrieves_another_source_page(self):
+        app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
+        app.sidebar.multiselect[0].set_value(["acm"]).run()
+        app.text_area[0].set_value("code generation")
+
+        def response(_, *, params):
+            if params["cursor"] == "*":
+                items = [{"title": [f"Paper {i}"], "DOI": f"10.1145/{i}"} for i in range(params["rows"])]
+                return {"message": {"items": items, "next-cursor": "next"}}
+            return {"message": {"items": [{"title": ["Last paper"], "DOI": "10.1145/last"}]}}
+
+        with (
+            patch("synthly.services.provider_search._json", side_effect=response) as request,
+            patch("synthly.services.provider_search.sleep"),
+            patch("streamlit.download_button", wraps=st.download_button) as download,
+        ):
+            app.button[0].click().run()
+            request.assert_called_once()
+            self.assertEqual(len(app.dataframe[1].value), 500)
+            self.assertEqual(app.dataframe[1].value.iloc[0]["title"], "Paper 0")
+            next(button for button in app.button if button.label == "Load more from databases").click().run()
+            request_count = request.call_count
+            page_selector = app.selectbox(key="display_page")
+            self.assertEqual(page_selector.options, ["Page 1 of 2", "Page 2 of 2"])
+            page_selector.set_value(2).run()
+            self.assertEqual(request.call_count, request_count)
+        self.assertFalse(app.exception)
+        self.assertEqual([call.kwargs["params"]["cursor"] for call in request.call_args_list], ["*", "next"])
+        self.assertEqual(app.dataframe[0].value.iloc[0]["Records"], 501)
+        self.assertEqual(app.dataframe[1].value["title"].tolist(), ["Last paper"])
+        exported = download.call_args.args[1]().decode("utf-8-sig")
+        self.assertIn("Paper 0,", exported)
+        self.assertIn("Last paper,", exported)
 
     def test_streamlit_offers_sections_supported_by_selected_sources(self):
         app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
@@ -142,7 +183,8 @@ class ProviderSearchTests(TestCase):
             os.environ.pop("ELSEVIER_API_KEY", None)
             with (
                 patch("synthly.services.provider_search.dotenv_values", return_value=dotenv_values(fixture)) as read_env,
-                patch("synthly.services.provider_search.search_provider", return_value=([paper], "API")) as search,
+                patch("synthly.services.provider_search.open_provider_search",
+                      side_effect=lambda *args, **kwargs: (iter([SearchPage([paper], False)]), "API")) as search,
             ):
                 app.button[0].click().run()
         read_env.assert_called_once_with(".env", interpolate=False)
@@ -163,7 +205,7 @@ class ProviderSearchTests(TestCase):
         app.run()
         app.sidebar.multiselect[0].set_value(["scopus"]).run()
         app.text_area[0].set_value("code generation")
-        with patch("synthly.services.provider_search.search_provider", return_value=([], "Scopus API")) as search:
+        with patch("synthly.services.provider_search.open_provider_search", return_value=(iter(()), "Scopus API")) as search:
             app.button[0].click().run()
         self.assertFalse(app.exception)
         self.assertEqual(search.call_args.kwargs["key"], "example-cloud-secret")
@@ -251,23 +293,26 @@ class ProviderSearchTests(TestCase):
         app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
         app.sidebar.multiselect[0].set_value(["acm", "arxiv", "ieee"]).run()
         app.text_area[0].set_value("first query")
-        with patch("synthly.services.provider_search.search_provider", side_effect=[
-            ([paper, {**paper, "title": "ACM paper", "doi": ""}], "ACM"),
-            ([{**paper, "sources": "arXiv"}], "arXiv API"),
+        with patch("synthly.services.provider_search.open_provider_search", side_effect=[
+            (iter([SearchPage([paper, {**paper, "title": "ACM paper", "doi": ""}], False)]), "ACM"),
+            (iter([SearchPage([{**paper, "sources": "arXiv"}], False)]), "arXiv API"),
             SearchUnavailable("Missing key"),
         ]):
             app.button[0].click().run()
         result_filter = app.multiselect(key="result_sources")
         self.assertEqual(result_filter.options, ["ACM via Crossref", "arXiv"])
         self.assertEqual(len(app.dataframe[1].value), 2)
-        with patch("synthly.services.paper_search.csv_bytes", return_value=b"bibliography") as export:
+        with patch("streamlit.download_button", wraps=st.download_button) as download:
             result_filter.set_value(["arXiv"]).run()
         self.assertEqual(app.dataframe[1].value["title"].tolist(), ["Shared paper"])
-        self.assertEqual([row["title"] for row in export.call_args.args[0]], ["Shared paper"])
+        exported = download.call_args.args[1]()
+        self.assertIn(b"Shared paper", exported)
+        self.assertNotIn(b"ACM paper", exported)
 
         app.sidebar.multiselect[0].set_value(["acm"]).run()
         app.text_area[0].set_value("second query")
-        with patch("synthly.services.provider_search.search_provider", return_value=([paper], "ACM")):
+        with patch("synthly.services.provider_search.open_provider_search",
+                   return_value=(iter([SearchPage([paper], False)]), "ACM")):
             app.button[0].click().run()
         self.assertFalse(app.exception)
         result_filter = app.multiselect(key="result_sources")

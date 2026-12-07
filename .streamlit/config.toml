@@ -4,3 +4,7 @@ primaryColor = "#315749"
 backgroundColor = "#FAFAF5"
 secondaryBackgroundColor = "#EEF1EA"
 textColor = "#22322B"
+
+[runner]
+# Keep reruns from advancing the same provider iterator concurrently.
+fastReruns = false
