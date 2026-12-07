@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
+from time import sleep
 from unittest import TestCase
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -13,6 +15,16 @@ from synthly.services.provider_search import SearchPage, SearchUnavailable, load
 
 
 class ProviderSearchTests(TestCase):
+    def poll_search(self, app, until=None):
+        until = until or (lambda search: not search["pending"])
+        for _ in range(60):
+            self.assertFalse(app.exception)
+            if until(app.session_state["keyword_search"]):
+                return
+            sleep(0.02)
+            app.run()
+        self.fail("The search did not reach the expected state.")
+
     def test_provider_queries_and_citation_mapping(self):
         sources = load_sources()
         cases = {
@@ -93,34 +105,43 @@ class ProviderSearchTests(TestCase):
         app.sidebar.multiselect[0].set_value(["acm"]).run()
         app.text_area[0].set_value("code generation")
 
-        def interrupt():
-            yield SearchPage([paper], scanned=500, total=19000)
-            st.stop()
+        release = Event()
+        self.addCleanup(release.set)
 
-        with patch("synthly.services.provider_search.open_provider_search", return_value=(interrupt(), "ACM")):
+        def slow_search():
+            yield SearchPage([paper], scanned=500, total=19000)
+            release.wait(5)
+
+        with patch("synthly.services.provider_search.open_provider_search", return_value=(slow_search(), "ACM")):
             app.button[0].click().run()
+            self.poll_search(app, lambda search: bool(search["papers"]))
         self.assertFalse(app.exception)
         self.assertIn("500 / 19,000 candidates checked", app.dataframe[0].value.iloc[0]["Status"])
-        fetch_all = next(button for button in app.button if button.label == "Fetch all remaining")
-        fetch_all.click().run()
-        self.assertEqual(app.dataframe[0].value.iloc[0]["title"], "First paper")
+        self.assertEqual(app.dataframe[1].value.iloc[0]["title"], "First paper")
         stop = next(button for button in app.button if button.label == "Stop and keep results")
         with patch("streamlit.download_button", wraps=st.download_button) as download:
             stop.click().run()
+        release.set()
         self.assertFalse(app.exception)
         self.assertIn("Search stopped", app.info[0].value)
         self.assertEqual(app.dataframe[0].value.iloc[0]["Records"], 1)
         self.assertIn(b"First paper", download.call_args.args[1]())
 
-    def test_streamlit_browses_loaded_pages_then_retrieves_another_source_page(self):
+    def test_streamlit_fetches_automatically_while_browsing_loaded_pages(self):
         app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
         app.sidebar.multiselect[0].set_value(["acm"]).run()
         app.text_area[0].set_value("code generation")
 
+        release = Event()
+        self.addCleanup(release.set)
+
         def response(_, *, params):
-            if params["cursor"] == "*":
-                items = [{"title": [f"Paper {i}"], "DOI": f"10.1145/{i}"} for i in range(params["rows"])]
-                return {"message": {"items": items, "next-cursor": "next"}}
+            cursor = params["cursor"]
+            if cursor in {"*", "second"}:
+                start = 0 if cursor == "*" else 500
+                items = [{"title": [f"Paper {i}"], "DOI": f"10.1145/{i}"} for i in range(start, start + 500)]
+                return {"message": {"items": items, "next-cursor": "second" if start == 0 else "third"}}
+            release.wait(5)
             return {"message": {"items": [{"title": ["Last paper"], "DOI": "10.1145/last"}]}}
 
         with (
@@ -129,19 +150,21 @@ class ProviderSearchTests(TestCase):
             patch("streamlit.download_button", wraps=st.download_button) as download,
         ):
             app.button[0].click().run()
-            request.assert_called_once()
+            self.poll_search(app, lambda search: len(search["papers"]) == 1000)
             self.assertEqual(len(app.dataframe[1].value), 500)
             self.assertEqual(app.dataframe[1].value.iloc[0]["title"], "Paper 0")
-            next(button for button in app.button if button.label == "Load more from databases").click().run()
-            request_count = request.call_count
+            self.assertIn("Stop and keep results", [button.label for button in app.button])
             page_selector = app.selectbox(key="display_page")
             self.assertEqual(page_selector.options, ["Page 1 of 2", "Page 2 of 2"])
             page_selector.set_value(2).run()
-            self.assertEqual(request.call_count, request_count)
+            self.assertEqual(app.dataframe[1].value.iloc[0]["title"], "Paper 500")
+            release.set()
+            self.poll_search(app)
         self.assertFalse(app.exception)
-        self.assertEqual([call.kwargs["params"]["cursor"] for call in request.call_args_list], ["*", "next"])
-        self.assertEqual(app.dataframe[0].value.iloc[0]["Records"], 501)
-        self.assertEqual(app.dataframe[1].value["title"].tolist(), ["Last paper"])
+        self.assertEqual([call.kwargs["params"]["cursor"] for call in request.call_args_list], ["*", "second", "third"])
+        self.assertEqual(app.dataframe[0].value.iloc[0]["Records"], 1001)
+        self.assertEqual(app.selectbox(key="display_page").value, 2)
+        self.assertEqual(app.dataframe[1].value.iloc[0]["title"], "Paper 500")
         exported = download.call_args.args[1]().decode("utf-8-sig")
         self.assertIn("Paper 0,", exported)
         self.assertIn("Last paper,", exported)
@@ -158,6 +181,7 @@ class ProviderSearchTests(TestCase):
         response = {"message": {"items": [{"title": ["Code Generation"], "DOI": "10.1145/123"}]}}
         with patch("synthly.services.provider_search._json", return_value=response) as request:
             app.button[0].click().run()
+            self.poll_search(app)
         request.assert_called_once()
         self.assertEqual(app.dataframe[1].value.iloc[0]["title"], "Code Generation")
 
@@ -187,6 +211,7 @@ class ProviderSearchTests(TestCase):
                       side_effect=lambda *args, **kwargs: (iter([SearchPage([paper], False)]), "API")) as search,
             ):
                 app.button[0].click().run()
+                self.poll_search(app)
         read_env.assert_called_once_with(".env", interpolate=False)
         self.assertEqual({call.args[0]["id"] for call in search.call_args_list}, set(load_sources()))
         for call in search.call_args_list:
@@ -207,6 +232,7 @@ class ProviderSearchTests(TestCase):
         app.text_area[0].set_value("code generation")
         with patch("synthly.services.provider_search.open_provider_search", return_value=(iter(()), "Scopus API")) as search:
             app.button[0].click().run()
+            self.poll_search(app)
         self.assertFalse(app.exception)
         self.assertEqual(search.call_args.kwargs["key"], "example-cloud-secret")
 
@@ -299,6 +325,7 @@ class ProviderSearchTests(TestCase):
             SearchUnavailable("Missing key"),
         ]):
             app.button[0].click().run()
+            self.poll_search(app)
         result_filter = app.multiselect(key="result_sources")
         self.assertEqual(result_filter.options, ["ACM via Crossref", "arXiv"])
         self.assertEqual(len(app.dataframe[1].value), 2)
@@ -314,6 +341,7 @@ class ProviderSearchTests(TestCase):
         with patch("synthly.services.provider_search.open_provider_search",
                    return_value=(iter([SearchPage([paper], False)]), "ACM")):
             app.button[0].click().run()
+            self.poll_search(app)
         self.assertFalse(app.exception)
         result_filter = app.multiselect(key="result_sources")
         self.assertEqual(result_filter.options, ["ACM via Crossref"])

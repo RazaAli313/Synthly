@@ -10,7 +10,7 @@ Run from the repository root with Python 3.12 and uv.
 uv run --locked streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-Open [Synthly](http://127.0.0.1:8501), select databases, then enter one keyword or phrase per line. Choose **Search in** and click **Find papers** to retrieve the first batch from each supported source. Use **Results page** to select a loaded page of up to 500 citations. Use **Load more from databases** for the next batches, or **Fetch all remaining** to continue within each provider’s search window and quota. **Stop and keep results** preserves the records already retrieved. The source filter applies to the table and the CSV, which includes all loaded citations matching that filter across display pages.
+Open [Synthly](http://127.0.0.1:8501), select databases, then enter one keyword or phrase per line. Choose **Search in** and click **Find papers**. Synthly searches the selected sources and updates the results as citations arrive, within each provider’s search window and quota. Use **Results page** to browse pages of up to 500 citations during or after the search. **Stop and keep results** preserves the records already retrieved. The source filter applies to the table and the CSV, which includes all loaded citations matching that filter across display pages.
 
 Copy [`.env.example`](.env.example) to `.env` in the repository root, then put your Elsevier Developer Portal key after `ELSEVIER_API_KEY=`. Synthly uses that key for Scopus and ScienceDirect. If Elsevier issued an institutional token, set `ELSEVIER_INST_TOKEN` as well. The app reads `.env` when you search. Variables already set in the process take precedence.
 
