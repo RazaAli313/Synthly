@@ -95,8 +95,6 @@ with st.sidebar:
     st.header("Sources")
     selected = st.multiselect("Databases", list(sources), format_func=lambda source: sources[source]["name"],
                               placeholder="Select databases to search")
-    if any(sources[source].get("credential_env") for source in selected):
-        st.caption("Some publishers require configured API access.")
 
 available_sections = [
     section for section in SECTIONS
